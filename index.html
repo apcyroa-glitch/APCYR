@@ -1,0 +1,1531 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>線上簽核系統 (v21) — APCYR</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Noto Sans TC"', 'Inter', 'system-ui', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Noto Sans TC', 'Inter', system-ui, sans-serif; }
+    .fade-in { animation: fadeIn 0.2s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.5); border-radius: 9999px; }
+    .dark ::-webkit-scrollbar-thumb { background: rgba(71, 85, 105, 0.7); }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen transition-colors duration-200">
+
+  <!-- Toast 通知容器 -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- 自訂確認視窗 Modal (取代 alert/confirm) -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-md w-full p-6 fade-in">
+      <h3 id="confirmTitle" class="text-lg font-bold text-slate-900 dark:text-white mb-2">確認操作</h3>
+      <p id="confirmMessage" class="text-sm text-slate-600 dark:text-slate-300 mb-6 leading-relaxed"></p>
+      <div class="flex justify-end gap-3">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">取消</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 1. 極簡登入畫面 ==================== -->
+  <div id="loginView" class="min-h-screen flex items-center justify-center p-4 sm:p-6">
+    <div class="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl p-6 sm:p-8 fade-in">
+      <!-- 頂部標題與主題切換 -->
+      <div class="flex items-start justify-between gap-3 mb-6">
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center font-bold text-xl shadow-md shrink-0">
+            簽
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-xl font-bold tracking-tight text-slate-900 dark:text-white">線上簽核系統</h1>
+              <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">v21</span>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">兒童及少年權益保障協會（APCYR）</p>
+          </div>
+        </div>
+        <button type="button" onclick="toggleTheme()" class="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shrink-0" title="切換亮色／暗色主題">
+          <span class="theme-icon-label text-sm">🌙</span>
+        </button>
+      </div>
+
+      <!-- 連線狀態燈號 -->
+      <div id="loginSyncBadge" class="mb-6 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60">
+        <div class="flex items-center gap-2">
+          <span id="loginSyncDot" class="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0"></span>
+          <span id="loginSyncText">離線快取模式（本機狀態）</span>
+        </div>
+        <span id="loginSyncTime" class="tabular-nums opacity-80">本機 --:--:--</span>
+      </div>
+
+      <!-- 精簡登入表單（僅保留 3 欄位 + 1 按鈕） -->
+      <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4" novalidate>
+        <div>
+          <label for="loginName" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+            真實姓名 <span class="text-rose-500 text-xs font-semibold">*必填</span>
+          </label>
+          <input id="loginName" type="text" required autocomplete="name" placeholder="請輸入您的真實中文姓名"
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm transition" />
+        </div>
+
+        <div>
+          <label for="loginGmail" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+            電子郵件 (Gmail) <span class="ml-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">*非必填</span>
+          </label>
+          <input id="loginGmail" type="email" autocomplete="email" placeholder="example@gmail.com"
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm transition" />
+        </div>
+
+        <div>
+          <label for="loginPasscode" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">
+            專屬識別證通行碼 <span class="text-rose-500 text-xs font-semibold">*必填</span>
+          </label>
+          <input id="loginPasscode" type="password" required autocomplete="current-password" placeholder="請輸入專屬識別證通行碼"
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm transition" />
+        </div>
+
+        <button type="submit" class="w-full mt-2 py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] text-white font-semibold text-sm shadow-lg shadow-indigo-600/20 transition">
+          驗證身分並進入系統
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 2. 主系統畫面 ==================== -->
+  <div id="appView" class="hidden min-h-screen flex flex-col">
+    <!-- 頂部導覽列 -->
+    <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+        <!-- 品牌與連線狀態 -->
+        <div class="flex items-center gap-3">
+          <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold shadow-sm shrink-0">簽</div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-slate-900 dark:text-white text-sm sm:text-base">線上簽核系統 v21</span>
+              <span id="headerSyncPill" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60">
+                <span id="headerSyncDot" class="w-2 h-2 rounded-full bg-rose-500"></span>
+                <span id="headerSyncText">離線快取模式</span>
+              </span>
+            </div>
+            <p id="currentUserSummary" class="text-xs text-slate-500 dark:text-slate-400">未登入</p>
+          </div>
+        </div>
+
+        <!-- 右側操作按鈕 -->
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="syncFromCloud(true)" class="px-3 py-2 rounded-xl text-xs font-medium border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition" title="重新同步">
+            🔄 同步
+          </button>
+          <button type="button" onclick="toggleTheme()" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition" title="切換主題">
+            <span class="theme-icon-label text-sm">🌙</span>
+          </button>
+          <button type="button" onclick="handleLogout()" class="px-3 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+            登出
+          </button>
+        </div>
+      </div>
+
+      <!-- 分頁導覽列 -->
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-2 overflow-x-auto pb-2">
+        <button id="navBtnCases" type="button" onclick="switchSection('cases')" class="px-4 py-2 rounded-xl text-sm font-semibold transition whitespace-nowrap bg-indigo-600 text-white shadow-sm">
+          📋 簽核總覽
+        </button>
+        <button id="navBtnNewCase" type="button" onclick="switchSection('newCase')" class="px-4 py-2 rounded-xl text-sm font-medium transition whitespace-nowrap text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+          ➕ 新增申請
+        </button>
+        <!-- 僅系統管理員可見 -->
+        <button id="navBtnAdmin" type="button" onclick="switchSection('admin')" class="hidden px-4 py-2 rounded-xl text-sm font-medium transition whitespace-nowrap text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+          ⚙️ 系統管理後台
+        </button>
+      </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+
+      <!-- ===== 分頁 1：簽核總覽 ===== -->
+      <section id="sectionCases" class="space-y-6 fade-in">
+        <!-- 統計卡片 -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">可見案件總數</p>
+            <p id="statTotalCases" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">0</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">簽核進行中</p>
+            <p id="statPendingCases" class="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1 tabular-nums">0</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">已核准結案</p>
+            <p id="statApprovedCases" class="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 tabular-nums">0</p>
+          </div>
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm">
+            <p class="text-xs font-medium text-slate-500 dark:text-slate-400">已駁回案件</p>
+            <p id="statRejectedCases" class="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1 tabular-nums">0</p>
+          </div>
+        </div>
+
+        <!-- 篩選列 -->
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between shadow-sm">
+          <div class="flex flex-col sm:flex-row gap-3 flex-1">
+            <input id="caseSearchInput" type="text" oninput="renderCasesList()" placeholder="搜尋文號、主旨或送件人..."
+              class="w-full sm:max-w-xs px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <select id="caseStatusFilter" onchange="renderCasesList()"
+              class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="all">全部狀態</option>
+              <option value="pending">簽核中</option>
+              <option value="approved">已核准</option>
+              <option value="rejected">已駁回</option>
+            </select>
+          </div>
+          <button type="button" onclick="switchSection('newCase')" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition shrink-0">
+            ＋ 新增申請案件
+          </button>
+        </div>
+
+        <!-- 案件列表 -->
+        <div id="casesListContainer" class="space-y-4"></div>
+      </section>
+
+      <!-- ===== 分頁 2：新增申請案件 ===== -->
+      <section id="sectionNewCase" class="hidden max-w-3xl mx-auto fade-in">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-sm p-6 sm:p-8">
+          <div class="mb-6">
+            <h2 class="text-xl font-bold text-slate-900 dark:text-white">新增簽核申請案件</h2>
+            <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">送出後系統將自動核發每日遞增公文文號：<span class="font-mono font-semibold text-indigo-600 dark:text-indigo-400" id="previewNextDocNo">兒權會字第...</span></p>
+          </div>
+
+          <form id="newCaseForm" onsubmit="handleCreateCase(event)" class="space-y-5">
+            <div>
+              <label for="caseTitle" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">案件主旨 <span class="text-rose-500">*</span></label>
+              <input id="caseTitle" type="text" required oninput="newCaseDirty = true" placeholder="例如：2026 兒權倡議座談會場地與經費申請"
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="caseCategory" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">申請類別</label>
+                <select id="caseCategory" onchange="newCaseDirty = true"
+                  class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="一般申請">一般申請</option>
+                  <option value="經費核銷">經費核銷</option>
+                  <option value="活動企劃">活動企劃</option>
+                  <option value="公文函轉">公文函轉</option>
+                  <option value="人事與組織">人事與組織</option>
+                </select>
+              </div>
+              <div>
+                <label for="caseGroup" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">相關組別</label>
+                <select id="caseGroup" onchange="newCaseDirty = true"
+                  class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="兒權組">兒權組</option>
+                  <option value="秘書組">秘書組</option>
+                  <option value="美宣組">美宣組</option>
+                  <option value="社發組">社發組</option>
+                  <option value="活動組">活動組</option>
+                  <option value="理事會">理事會</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label for="caseContent" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">申請說明與內容 <span class="text-rose-500">*</span></label>
+              <textarea id="caseContent" rows="5" required oninput="newCaseDirty = true" placeholder="請詳細說明申請緣由、執行方式、預計金額或相關需求..."
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"></textarea>
+            </div>
+
+            <div>
+              <label for="caseAttachment" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1.5">附件連結（選填）</label>
+              <input id="caseAttachment" type="url" oninput="newCaseDirty = true" placeholder="https://drive.google.com/..."
+                class="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <div class="flex items-center justify-end gap-3 pt-2">
+              <button type="button" onclick="resetNewCaseForm()" class="px-5 py-2.5 rounded-xl text-sm font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">清空重填</button>
+              <button type="submit" class="px-6 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md transition">正式送出申請</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- ===== 分頁 3：系統管理後台（僅限系統管理員） ===== -->
+      <section id="sectionAdmin" class="hidden space-y-6 fade-in">
+        <!-- 區塊 A：Firebase 雲端連線設定 -->
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white">Firebase 雲端同步設定</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">輸入 Firebase Realtime Database 網址，系統會自動正規化為 <code class="font-mono">.../apcyr_approval_v21/state.json</code></p>
+            </div>
+            <span id="adminFirebaseStatusBadge" class="px-3 py-1 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800">離線快取模式</span>
+          </div>
+          <div class="flex flex-col sm:flex-row gap-3">
+            <input id="firebaseUrlInput" type="url" oninput="adminDirtyFlags.firebase = true" placeholder="https://apcyr-332a5-default-rtdb.firebaseio.com/"
+              class="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button type="button" onclick="saveAndConnectFirebaseUrl()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition shrink-0">儲存並連線</button>
+            <button type="button" onclick="disconnectFirebaseUrl()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition shrink-0">切回離線</button>
+          </div>
+        </div>
+
+        <!-- 區塊 B：識別證與權限管理 (CRUD) -->
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white">識別證註冊名冊管理</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">新增或修改後需點擊「儲存識別證名冊」才會寫入系統（草稿防覆蓋保護中）。</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="addBadgeRegistrationItem('一般會員')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">＋ 新增一般會員</button>
+              <button type="button" onclick="addBadgeRegistrationItem('兒權組')" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-semibold transition">＋ 新增識別證</button>
+              <button type="button" onclick="resetDefaultBadgesRegistry()" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition">還原預設名冊</button>
+              <button type="button" onclick="saveBadgesRegistryConfig()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition">💾 儲存識別證名冊</button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-2xl">
+            <table class="w-full text-left text-xs min-w-[760px]">
+              <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-semibold border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th class="p-3">識別證編號</th>
+                  <th class="p-3">持有人姓名</th>
+                  <th class="p-3">所屬組別／身分</th>
+                  <th class="p-3">職稱</th>
+                  <th class="p-3">通行碼</th>
+                  <th class="p-3">Gmail</th>
+                  <th class="p-3 text-center">啟用</th>
+                  <th class="p-3 text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="badgesTableBody" class="divide-y divide-slate-200 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 區塊 C：系統備份與稽核日誌 -->
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900 dark:text-white">稽核紀錄與系統備份</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">完整追蹤登入、送件、簽核、決行與後台設定變更。</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="exportAuditCSV()" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition">匯出稽核 CSV</button>
+              <button type="button" onclick="exportSystemJSON()" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition">匯出 JSON 備份</button>
+              <label class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-medium cursor-pointer transition">
+                匯入 JSON 備份
+                <input type="file" accept="application/json" onchange="importSystemJSON(event)" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div class="mb-3">
+            <input id="auditKeywordFilter" type="text" oninput="renderAuditLogsSection()" placeholder="搜尋稽核紀錄關鍵字..."
+              class="w-full sm:max-w-xs px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <div class="overflow-x-auto max-h-80 border border-slate-200 dark:border-slate-800 rounded-2xl">
+            <table class="w-full text-left text-xs min-w-[640px]">
+              <thead class="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-semibold sticky top-0 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th class="p-3 w-36">時間</th>
+                  <th class="p-3 w-24">類別</th>
+                  <th class="p-3 w-28">操作人員</th>
+                  <th class="p-3 w-28">動作</th>
+                  <th class="p-3">詳細內容</th>
+                </tr>
+              </thead>
+              <tbody id="auditLogsTableBody" class="divide-y divide-slate-200 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 3. 系統核心腳本 ==================== -->
+  <script>
+    const DEFAULT_FIREBASE_ROOT = 'https://apcyr-332a5-default-rtdb.firebaseio.com/';
+    const FIREBASE_STATE_PATH = 'apcyr_approval_v21/state.json';
+    const STORAGE_STATE_KEY = 'apcyr_approval_v21_state';
+    const STORAGE_FB_URL_KEY = 'apcyr_approval_v21_firebase_url';
+    const STORAGE_THEME_KEY = 'apcyr_approval_v21_theme';
+
+    const ADMIN_PASSCODE = '9999';
+    const ADMIN_PASSCODE_ALIAS = 'admin1989';
+
+    const ALL_ROLE_GROUPS = ['系統管理中心', '理事會', '兒權組', '秘書組', '美宣組', '社發組', '活動組', '一般會員'];
+
+    const WORKFLOW_STAGES = [
+      { key: 'submit', label: '1. 送件建檔', group: '申請人' },
+      { key: 'sec_review', label: '2. 秘書組收文初審', group: '秘書組' },
+      { key: 'dept_deputy', label: '3. 業務副組長複核', group: '副組長', skippable: true },
+      { key: 'dept_head', label: '4. 業務組長審核', group: '組長' },
+      { key: 'vice_chair', label: '5. 副理事長會簽', group: '理事會', skippable: true },
+      { key: 'board_final', label: '6. 理事長／理事會決行', group: '理事會' },
+      { key: 'archived', label: '7. 結案歸檔', group: '系統' }
+    ];
+
+    let state = {
+      badges: [],
+      cases: [],
+      auditLogs: [],
+      updatedAt: new Date().toISOString()
+    };
+
+    let currentUser = null;
+    let firebaseUrl = '';
+    let isCloudConnected = false;
+    let lastSyncReason = '';
+    let sseStream = null;
+    let fallbackPollTimer = null;
+    let newCaseDirty = false;
+    let adminDirtyFlags = { firebase: false, badges: false };
+
+    function safeGetEl(id) {
+      return document.getElementById(id);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatNowTime() {
+      const now = new Date();
+      return now.toTimeString().slice(0, 8);
+    }
+
+    function formatTimestamp(iso) {
+      if (!iso) return '-';
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      return `${y}-${m}-${day} ${hh}:${mm}:${ss}`;
+    }
+
+    // 主題切換
+    function applyTheme(theme) {
+      const isDark = theme === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      document.querySelectorAll('.theme-icon-label').forEach((el) => {
+        el.textContent = isDark ? '☀️' : '🌙';
+      });
+      try {
+        localStorage.setItem(STORAGE_THEME_KEY, isDark ? 'dark' : 'light');
+      } catch (e) {}
+    }
+
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.contains('dark');
+      applyTheme(isDark ? 'light' : 'dark');
+    }
+
+    // Toast 提示
+    function showToast(message, type = 'info') {
+      const container = safeGetEl('toastContainer');
+      if (!container) return;
+      const colorMap = {
+        success: 'bg-emerald-600 text-white border-emerald-500',
+        error: 'bg-rose-600 text-white border-rose-500',
+        warning: 'bg-amber-500 text-white border-amber-400',
+        info: 'bg-slate-800 text-white border-slate-700'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-lg text-sm font-medium fade-in ${colorMap[type] || colorMap.info}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 260);
+      }, 3200);
+    }
+
+    // 自訂確認視窗
+    function askConfirmation(title, message) {
+      return new Promise((resolve) => {
+        const modal = safeGetEl('confirmModal');
+        const titleEl = safeGetEl('confirmTitle');
+        const msgEl = safeGetEl('confirmMessage');
+        const okBtn = safeGetEl('confirmOkBtn');
+        const cancelBtn = safeGetEl('confirmCancelBtn');
+        if (!modal || !titleEl || !msgEl || !okBtn || !cancelBtn) {
+          resolve(false);
+          return;
+        }
+        titleEl.textContent = title;
+        msgEl.textContent = message;
+        modal.classList.remove('hidden');
+
+        const cleanup = (result) => {
+          modal.classList.add('hidden');
+          okBtn.onclick = null;
+          cancelBtn.onclick = null;
+          resolve(result);
+        };
+        okBtn.onclick = () => cleanup(true);
+        cancelBtn.onclick = () => cleanup(false);
+      });
+    }
+
+    // 預設 16 組識別證（15 組核心幹部／管理員 + 1 組一般會員）
+    function defaultBadges() {
+      return [
+        { id: 'BDG_01', code: 'APCYR0001', holderName: '系統管理員', group: '系統管理中心', role: '系統管理員', title: '系統管理員', passcode: ADMIN_PASSCODE, gmail: '', active: true, isAdmin: true },
+        { id: 'BDG_02', code: 'APCYR0002', holderName: '理事長', group: '理事會', role: '理事長', title: '理事長', passcode: 'APCYR19891120', gmail: '', active: true, isBoard: true, isExecutive: true },
+        { id: 'BDG_03', code: 'APCYR0003', holderName: '副理事長', group: '理事會', role: '副理事長', title: '副理事長', passcode: 'APCYR0003', gmail: '', active: true, isBoard: true, isExecutive: true },
+        { id: 'BDG_04', code: 'APCYR0004', holderName: '常務理事', group: '理事會', role: '常務理事', title: '常務理事', passcode: 'APCYR0004', gmail: '', active: true, isBoard: true, isExecutive: true },
+        { id: 'BDG_05', code: 'APCYR0005', holderName: '秘書組長', group: '秘書組', role: '組長', title: '組長', passcode: 'APCYR0005', gmail: '', active: true, isSecretary: true },
+        { id: 'BDG_06', code: 'APCYR0006', holderName: '秘書副組長', group: '秘書組', role: '副組長', title: '副組長', passcode: 'APCYR0006', gmail: '', active: true, isSecretary: true },
+        { id: 'BDG_07', code: 'APCYR0007', holderName: '兒權組長', group: '兒權組', role: '組長', title: '組長', passcode: 'APCYR0007', gmail: '', active: true },
+        { id: 'BDG_08', code: 'APCYR0008', holderName: '兒權副組長', group: '兒權組', role: '副組長', title: '副組長', passcode: 'APCYR0008', gmail: '', active: true },
+        { id: 'BDG_09', code: 'APCYR0009', holderName: '美宣組長', group: '美宣組', role: '組長', title: '組長', passcode: 'APCYR0009', gmail: '', active: true },
+        { id: 'BDG_10', code: 'APCYR0010', holderName: '美宣副組長', group: '美宣組', role: '副組長', title: '副組長', passcode: 'APCYR0010', gmail: '', active: true },
+        { id: 'BDG_11', code: 'APCYR0011', holderName: '社發組長', group: '社發組', role: '組長', title: '組長', passcode: 'APCYR0011', gmail: '', active: true },
+        { id: 'BDG_12', code: 'APCYR0012', holderName: '社發副組長', group: '社發組', role: '副組長', title: '副組長', passcode: 'APCYR0012', gmail: '', active: true },
+        { id: 'BDG_13', code: 'APCYR0013', holderName: '活動組長', group: '活動組', role: '組長', title: '組長', passcode: 'APCYR0013', gmail: '', active: true },
+        { id: 'BDG_14', code: 'APCYR0014', holderName: '活動副組長', group: '活動組', role: '副組長', title: '副組長', passcode: 'APCYR0014', gmail: '', active: true },
+        { id: 'BDG_15', code: 'APCYR0015', holderName: '監事長', group: '理事會', role: '監事長', title: '監事長', passcode: 'APCYR0015', gmail: '', active: true, isBoard: true, isExecutive: true },
+        { id: 'BDG_16', code: 'APCYR00999', holderName: '一般會員', group: '一般會員', role: '一般會員', title: '一般會員', passcode: 'APCYR00999', gmail: '', active: true, isGeneralMember: true }
+      ];
+    }
+
+    // 正規化識別證名冊（嚴格正向判斷角色旗標，並同步「系統管理員」欄位）
+    function normalizeBadges(rawBadges) {
+      if (!Array.isArray(rawBadges) || rawBadges.length === 0) {
+        return normalizeBadges(defaultBadges());
+      }
+      return rawBadges
+        .filter((b) => b && typeof b === 'object')
+        .map((b, idx) => {
+          const id = String(b.id || `BDG_${idx + 1}`).trim();
+          const rawGroup = ALL_ROLE_GROUPS.includes(b.group) ? b.group : '兒權組';
+          const rawTitle = String(b.title || b.role || '組員').trim();
+          const rawRole = String(b.role || rawTitle).trim();
+          const code = String(b.code || `APCYR${1000 + idx}`).trim();
+          const passcode = String(b.passcode || code).trim();
+
+          const explicitGeneral = rawGroup === '一般會員' || rawTitle === '一般會員' || rawRole === '一般會員';
+          const isAdmin =
+            rawGroup === '系統管理中心' ||
+            rawTitle === '系統管理員' ||
+            rawRole === '系統管理員' ||
+            passcode === ADMIN_PASSCODE ||
+            passcode === ADMIN_PASSCODE_ALIAS ||
+            (b.isAdmin === true && !explicitGeneral);
+
+          const group = isAdmin ? '系統管理中心' : rawGroup;
+          const title = isAdmin ? '系統管理員' : rawTitle;
+          const role = isAdmin ? '系統管理員' : rawRole;
+
+          const isGeneralMember = !isAdmin && (group === '一般會員' || title === '一般會員' || role === '一般會員' || b.isGeneralMember === true);
+          const isBoard = !isAdmin && !isGeneralMember && (group === '理事會' || title.includes('理事') || b.isBoard === true);
+          const isExecutive = !isAdmin && !isGeneralMember && (isBoard || title.includes('理事長') || b.isExecutive === true);
+          const isSecretary = !isAdmin && !isGeneralMember && (group === '秘書組' || b.isSecretary === true);
+
+          return {
+            id,
+            code,
+            holderName: String(b.holderName || '').trim(),
+            group,
+            role,
+            title,
+            passcode,
+            gmail: String(b.gmail || '').trim().toLowerCase(),
+            active: b.active !== false,
+            isAdmin,
+            isGeneralMember,
+            isBoard,
+            isExecutive,
+            isSecretary
+          };
+        });
+    }
+
+    // ==================== 權限判斷與守衛 ====================
+    function isSystemAdmin(user) {
+      if (!user || user.isGeneralMember) return false;
+      return (
+        user.isAdmin === true ||
+        user.group === '系統管理中心' ||
+        user.title === '系統管理員' ||
+        user.role === '系統管理員'
+      );
+    }
+
+    function guardSystemAdminAccess(actionDesc = '存取系統管理後台') {
+      if (isSystemAdmin(currentUser)) return true;
+      const adminSec = safeGetEl('sectionAdmin');
+      if (adminSec && !adminSec.classList.contains('hidden')) {
+        switchSection('cases');
+      }
+      showToast(`權限不足：僅限「系統管理員」可以${actionDesc}`, 'error');
+      return false;
+    }
+
+    function isBoard(user) {
+      if (!user || user.isGeneralMember) return false;
+      return user.isBoard === true || user.group === '理事會' || (user.title || '').includes('理事');
+    }
+
+    function isBoardOrAdmin(user) {
+      return isSystemAdmin(user) || isBoard(user);
+    }
+
+    function isCaseSubmitter(caseItem, user) {
+      if (!caseItem || !user) return false;
+      if (caseItem.submitterBadgeId && user.id && caseItem.submitterBadgeId === user.id) return true;
+      return caseItem.submitterName === user.name;
+    }
+
+    // ==================== Firebase 連線與離線備援 ====================
+    function normalizeFirebaseStateUrl(rawUrl) {
+      const cleaned = String(rawUrl || '').trim();
+      if (!cleaned) return '';
+      if (cleaned.endsWith('.json')) return cleaned;
+      const base = cleaned.replace(/\/+$/, '');
+      if (base.endsWith('/apcyr_approval_v21')) return `${base}/state.json`;
+      return `${base}/${FIREBASE_STATE_PATH}`;
+    }
+
+    function stopCloudListeners() {
+      try {
+        if (sseStream) {
+          sseStream.close();
+          sseStream = null;
+        }
+      } catch (e) {}
+      try {
+        if (fallbackPollTimer) {
+          clearInterval(fallbackPollTimer);
+          fallbackPollTimer = null;
+        }
+      } catch (e) {}
+    }
+
+    function updateSyncStatusUI(connected, reason = '') {
+      isCloudConnected = connected;
+      lastSyncReason = reason;
+      const timeStr = formatNowTime();
+
+      const loginBadge = safeGetEl('loginSyncBadge');
+      const loginDot = safeGetEl('loginSyncDot');
+      const loginText = safeGetEl('loginSyncText');
+      const loginTime = safeGetEl('loginSyncTime');
+      const headerPill = safeGetEl('headerSyncPill');
+      const headerDot = safeGetEl('headerSyncDot');
+      const headerText = safeGetEl('headerSyncText');
+      const adminBadge = safeGetEl('adminFirebaseStatusBadge');
+
+      if (connected) {
+        if (loginBadge) loginBadge.className = 'mb-6 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60';
+        if (loginDot) loginDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0 animate-pulse';
+        if (loginText) loginText.textContent = '雲端即時同步';
+        if (loginTime) loginTime.textContent = `同步 ${timeStr}`;
+
+        if (headerPill) headerPill.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60';
+        if (headerDot) headerDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+        if (headerText) headerText.textContent = `雲端即時同步 ${timeStr}`;
+
+        if (adminBadge) {
+          adminBadge.className = 'px-3 py-1 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
+          adminBadge.textContent = `雲端即時同步（${timeStr}）`;
+        }
+      } else {
+        const suffix = reason ? `（${reason}）` : '（本機狀態）';
+        if (loginBadge) loginBadge.className = 'mb-6 flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60';
+        if (loginDot) loginDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
+        if (loginText) loginText.textContent = `離線快取模式${suffix}`;
+        if (loginTime) loginTime.textContent = `本機 ${timeStr}`;
+
+        if (headerPill) headerPill.className = 'hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60';
+        if (headerDot) headerDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        if (headerText) headerText.textContent = '離線快取模式';
+
+        if (adminBadge) {
+          adminBadge.className = 'px-3 py-1 rounded-full text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
+          adminBadge.textContent = `離線快取模式${suffix}`;
+        }
+      }
+    }
+
+    function loadLocalState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_STATE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.badges = normalizeBadges(parsed.badges);
+          state.cases = Array.isArray(parsed.cases) ? parsed.cases : [];
+          state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+          state.updatedAt = parsed.updatedAt || new Date().toISOString();
+          return;
+        }
+      } catch (e) {}
+      state.badges = normalizeBadges(defaultBadges());
+      state.cases = [];
+      state.auditLogs = [];
+      saveLocalState();
+    }
+
+    function saveLocalState() {
+      try {
+        localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    async function syncFromCloud(manual = false) {
+      if (!firebaseUrl) {
+        updateSyncStatusUI(false, '未設定雲端網址');
+        return;
+      }
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(firebaseUrl, { method: 'GET', signal: controller.signal, cache: 'no-store' });
+        clearTimeout(timer);
+
+        if (!res.ok) {
+          updateSyncStatusUI(false, res.status === 401 || res.status === 403 ? '權限被拒' : `HTTP ${res.status}`);
+          if (manual) showToast('雲端同步失敗，目前使用離線快取模式', 'warning');
+          return;
+        }
+
+        const data = await res.json();
+        if (data && typeof data === 'object') {
+          if (!adminDirtyFlags.badges) {
+            state.badges = normalizeBadges(data.badges);
+          }
+          if (!newCaseDirty) {
+            state.cases = Array.isArray(data.cases) ? data.cases : state.cases;
+          }
+          state.auditLogs = Array.isArray(data.auditLogs) ? data.auditLogs : state.auditLogs;
+          state.updatedAt = data.updatedAt || new Date().toISOString();
+          saveLocalState();
+          refreshAllViews();
+        } else {
+          await pushToCloud();
+        }
+        updateSyncStatusUI(true);
+        if (manual) showToast('已成功與 Firebase 雲端同步', 'success');
+      } catch (e) {
+        updateSyncStatusUI(false, '網路或預覽限制');
+        if (manual) showToast('無法連線至雲端，已自動切換為離線快取模式', 'warning');
+      }
+    }
+
+    async function pushToCloud() {
+      state.updatedAt = new Date().toISOString();
+      saveLocalState();
+      if (!firebaseUrl) {
+        updateSyncStatusUI(false, '本機狀態');
+        return false;
+      }
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(firebaseUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(state),
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!res.ok) {
+          updateSyncStatusUI(false, res.status === 401 || res.status === 403 ? '權限被拒' : `HTTP ${res.status}`);
+          return false;
+        }
+        updateSyncStatusUI(true);
+        return true;
+      } catch (e) {
+        updateSyncStatusUI(false, '網路或預覽限制');
+        return false;
+      }
+    }
+
+    function startCloudPolling() {
+      stopCloudListeners();
+      if (!firebaseUrl) return;
+      fallbackPollTimer = setInterval(() => {
+        syncFromCloud(false);
+      }, 15000);
+    }
+
+    // ==================== 公文文號自動產生（防撞號） ====================
+    function generateNextDocNo() {
+      const now = new Date();
+      const rocYear = String(now.getFullYear() - 1911).padStart(3, '0');
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      const dateCode = `${rocYear}${month}${day}`;
+      const fullPrefix = `兒權會字第${dateCode}`;
+
+      const existingDocNos = new Set();
+      let maxSeq = 0;
+      let todayCount = 0;
+
+      (state.cases || []).forEach((c) => {
+        if (c && c.docNo) {
+          existingDocNos.add(c.docNo);
+          if (c.docNo.startsWith(fullPrefix)) {
+            todayCount++;
+            const m = c.docNo.match(/(\d{3})號$/);
+            if (m) {
+              const num = parseInt(m[1], 10);
+              if (num > maxSeq) maxSeq = num;
+            }
+          }
+        }
+      });
+
+      let nextSeq = Math.max(todayCount, maxSeq) + 1;
+      let candidate = `${fullPrefix}${String(nextSeq).padStart(3, '0')}號`;
+      while (existingDocNos.has(candidate)) {
+        nextSeq++;
+        candidate = `${fullPrefix}${String(nextSeq).padStart(3, '0')}號`;
+      }
+      return candidate;
+    }
+
+    // ==================== 稽核紀錄 ====================
+    function addAuditLog(category, action, detail) {
+      const log = {
+        id: 'LOG_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
+        timestamp: new Date().toISOString(),
+        category,
+        group: currentUser ? currentUser.group : '系統',
+        actor: currentUser ? `${currentUser.name} (${currentUser.title})` : '系統',
+        action,
+        detail
+      };
+      state.auditLogs.unshift(log);
+      if (state.auditLogs.length > 500) state.auditLogs.length = 500;
+    }
+
+    // ==================== 登入與登出 ====================
+    // 嚴格「登入前雙重核對審核機制」：系統管理員免姓名比對；其餘身分必須真實姓名與專屬識別證通行碼完全一致
+    function handleLogin(event) {
+      event.preventDefault();
+      const name = (safeGetEl('loginName')?.value || '').trim();
+      const gmail = (safeGetEl('loginGmail')?.value || '').trim().toLowerCase();
+      const passcode = (safeGetEl('loginPasscode')?.value || '').trim();
+
+      if (!name) {
+        showToast('請輸入真實姓名', 'error');
+        return;
+      }
+
+      if (!passcode) {
+        showToast('請輸入專屬識別證通行碼', 'error');
+        return;
+      }
+
+      const normName = name.toLowerCase();
+      const normPass = passcode.toLowerCase();
+
+      // 依識別證通行碼或識別證編號尋找對應紀錄（包含已停用紀錄以便精準提示）
+      const matchedByPass = state.badges.find((b) => {
+        const bPass = String(b.passcode || '').trim().toLowerCase();
+        const bCode = String(b.code || '').trim().toLowerCase();
+        const isMatchedAdminAlias =
+          b.isAdmin === true &&
+          (normPass === ADMIN_PASSCODE.toLowerCase() || normPass === ADMIN_PASSCODE_ALIAS.toLowerCase());
+        return bPass === normPass || bCode === normPass || isMatchedAdminAlias;
+      });
+
+      if (!matchedByPass) {
+        // 檢查是否有符合姓名的紀錄，以記錄更精確的稽核原因
+        const matchedByName = state.badges.find((b) => String(b.holderName || '').trim().toLowerCase() === normName);
+        if (matchedByName) {
+          addAuditLog('身分驗證', '審核未通過', `姓名「${name}」存在，但通行碼不相符`);
+          pushToCloud();
+          showToast('審核未通過：真實姓名與該專屬識別證通行碼不相符，請確認後再試。', 'error');
+        } else {
+          addAuditLog('身分驗證', '審核未通過', `查無相符之識別證通行碼或姓名（輸入姓名：${name}）`);
+          pushToCloud();
+          showToast('審核未通過：查無有效的識別證紀錄，請確認姓名與通行碼後再試。', 'error');
+        }
+        return;
+      }
+
+      // 檢查識別證是否停用
+      if (matchedByPass.active === false) {
+        addAuditLog('身分驗證', '審核未通過', `嘗試使用已停用之識別證登入（${matchedByPass.code} / 輸入姓名：${name}）`);
+        pushToCloud();
+        showToast('審核未通過：此識別證目前處於停用狀態，請聯繫系統管理員。', 'error');
+        return;
+      }
+
+      // 判斷是否為「系統管理員」（免除姓名比對，以輸入姓名作為顯示與稽核名稱）
+      const isMatchedSystemAdmin = matchedByPass.isAdmin === true && matchedByPass.group === '系統管理中心';
+      const registeredName = String(matchedByPass.holderName || '').trim();
+
+      if (!isMatchedSystemAdmin) {
+        // 非系統管理員：強制檢查該識別證是否已綁定持有人真實姓名
+        if (!registeredName) {
+          addAuditLog('身分驗證', '審核未通過', `識別證 ${matchedByPass.code} 尚未綁定真實姓名（輸入姓名：${name}）`);
+          pushToCloud();
+          showToast('審核未通過：此識別證尚未綁定真實姓名，請聯繫系統管理員於後台完成登記後再登入。', 'error');
+          return;
+        }
+
+        // 雙重核對：真實姓名必須與該筆識別證紀錄完全一致（忽略前後空白與英文大小寫）
+        if (registeredName.toLowerCase() !== normName) {
+          addAuditLog('身分驗證', '審核未通過', `識別證 ${matchedByPass.code} 持有人不符（輸入姓名：${name}）`);
+          pushToCloud();
+          showToast('審核未通過：真實姓名與該專屬識別證通行碼不相符，請確認後再試。', 'error');
+          return;
+        }
+      }
+
+      // 通過審核，建立使用者工作階段
+      currentUser = {
+        id: matchedByPass.id,
+        name: isMatchedSystemAdmin ? name : registeredName,
+        gmail: gmail || matchedByPass.gmail || '',
+        group: matchedByPass.group,
+        title: matchedByPass.title,
+        role: matchedByPass.role,
+        isAdmin: matchedByPass.isAdmin === true,
+        isBoard: matchedByPass.isBoard === true,
+        isGeneralMember: matchedByPass.isGeneralMember === true,
+        isSecretary: matchedByPass.isSecretary === true
+      };
+
+      const verifyNote = isMatchedSystemAdmin ? '系統管理員免姓名比對通過' : '通過雙重核對';
+      addAuditLog('身分驗證', '登入系統', `${currentUser.name} ${verifyNote}，以「${currentUser.group}／${currentUser.title}」登入`);
+      pushToCloud();
+
+      safeGetEl('loginView').classList.add('hidden');
+      safeGetEl('appView').classList.remove('hidden');
+
+      const summaryEl = safeGetEl('currentUserSummary');
+      if (summaryEl) {
+        summaryEl.textContent = `${currentUser.name} · ${currentUser.group}（${currentUser.title}）`;
+      }
+
+      // 嚴格控管後台按鈕顯示
+      const adminBtn = safeGetEl('navBtnAdmin');
+      if (adminBtn) {
+        adminBtn.classList.toggle('hidden', !isSystemAdmin(currentUser));
+      }
+
+      switchSection('cases');
+      showToast(`歡迎回來，${currentUser.name}（${currentUser.title}）`, 'success');
+    }
+
+    function handleLogout() {
+      if (currentUser) {
+        addAuditLog('身分驗證', '登出系統', `${currentUser.name} 已登出`);
+        pushToCloud();
+      }
+      currentUser = null;
+      adminDirtyFlags = { firebase: false, badges: false };
+      safeGetEl('appView').classList.add('hidden');
+      safeGetEl('loginView').classList.remove('hidden');
+      safeGetEl('loginPasscode').value = '';
+    }
+
+    // ==================== 分頁切換 ====================
+    function switchSection(sec) {
+      if (sec === 'admin' && !guardSystemAdminAccess('進入系統管理後台')) {
+        return;
+      }
+
+      const sections = {
+        cases: safeGetEl('sectionCases'),
+        newCase: safeGetEl('sectionNewCase'),
+        admin: safeGetEl('sectionAdmin')
+      };
+      const buttons = {
+        cases: safeGetEl('navBtnCases'),
+        newCase: safeGetEl('navBtnNewCase'),
+        admin: safeGetEl('navBtnAdmin')
+      };
+
+      Object.keys(sections).forEach((key) => {
+        if (sections[key]) sections[key].classList.toggle('hidden', key !== sec);
+        if (buttons[key]) {
+          if (key === sec) {
+            buttons[key].className = 'px-4 py-2 rounded-xl text-sm font-semibold transition whitespace-nowrap bg-indigo-600 text-white shadow-sm';
+          } else {
+            buttons[key].className = `px-4 py-2 rounded-xl text-sm font-medium transition whitespace-nowrap text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 ${key === 'admin' && !isSystemAdmin(currentUser) ? 'hidden' : ''}`;
+          }
+        }
+      });
+
+      if (sec === 'cases') renderCasesList();
+      if (sec === 'newCase') {
+        const previewEl = safeGetEl('previewNextDocNo');
+        if (previewEl) previewEl.textContent = generateNextDocNo();
+      }
+      if (sec === 'admin') {
+        renderAdminSections();
+      }
+    }
+
+    function refreshAllViews() {
+      if (!currentUser) return;
+      renderCasesList();
+      if (isSystemAdmin(currentUser) && !safeGetEl('sectionAdmin').classList.contains('hidden')) {
+        renderAdminSections();
+      }
+    }
+
+    // ==================== 案件建立、簽核與刪除 ====================
+    function resetNewCaseForm() {
+      const form = safeGetEl('newCaseForm');
+      if (form) form.reset();
+      newCaseDirty = false;
+      const previewEl = safeGetEl('previewNextDocNo');
+      if (previewEl) previewEl.textContent = generateNextDocNo();
+    }
+
+    async function handleCreateCase(event) {
+      event.preventDefault();
+      if (!currentUser) return;
+      const title = (safeGetEl('caseTitle')?.value || '').trim();
+      const category = safeGetEl('caseCategory')?.value || '一般申請';
+      const group = safeGetEl('caseGroup')?.value || '兒權組';
+      const content = (safeGetEl('caseContent')?.value || '').trim();
+      const attachment = (safeGetEl('caseAttachment')?.value || '').trim();
+
+      if (!title || !content) {
+        showToast('請填寫案件主旨與申請說明', 'error');
+        return;
+      }
+
+      const docNo = generateNextDocNo();
+      const nowIso = new Date().toISOString();
+      const newCase = {
+        id: 'CASE_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+        docNo,
+        title,
+        category,
+        group,
+        content,
+        attachment,
+        submitterName: currentUser.name,
+        submitterBadgeId: currentUser.id,
+        submitterGroup: currentUser.group,
+        submitterTitle: currentUser.title,
+        status: 'pending',
+        currentStageIndex: 1,
+        history: [
+          {
+            stageIndex: 0,
+            stageLabel: WORKFLOW_STAGES[0].label,
+            actor: `${currentUser.name} (${currentUser.title})`,
+            action: '送件建檔',
+            comment: '案件已正式送出並核發公文文號',
+            timestamp: nowIso
+          }
+        ],
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+
+      state.cases.unshift(newCase);
+      addAuditLog('案件管理', '新增案件', `建立 ${docNo}：${title}`);
+      await pushToCloud();
+      resetNewCaseForm();
+      showToast(`已成功送出申請：${docNo}`, 'success');
+      switchSection('cases');
+    }
+
+    function canReviewCase(caseItem) {
+      if (!currentUser || currentUser.isGeneralMember) return false;
+      if (caseItem.status !== 'pending') return false;
+      return true;
+    }
+
+    function canDeleteCase(caseItem) {
+      if (!currentUser) return false;
+      if (isSystemAdmin(currentUser) || isBoard(currentUser)) return true;
+      return isCaseSubmitter(caseItem, currentUser);
+    }
+
+    async function handleAdvanceStage(caseId, actionType) {
+      const target = state.cases.find((c) => c.id === caseId);
+      if (!target || !currentUser || currentUser.isGeneralMember) {
+        showToast('權限不足：一般會員無法進行簽核審核', 'error');
+        return;
+      }
+
+      const stage = WORKFLOW_STAGES[target.currentStageIndex];
+      const nowIso = new Date().toISOString();
+
+      if (actionType === 'approve_step') {
+        target.history.push({
+          stageIndex: target.currentStageIndex,
+          stageLabel: stage ? stage.label : '簽核',
+          actor: `${currentUser.name} (${currentUser.title})`,
+          action: '簽核通過',
+          comment: '同意並送至下一階段',
+          timestamp: nowIso
+        });
+        target.currentStageIndex++;
+        if (target.currentStageIndex >= WORKFLOW_STAGES.length - 1) {
+          target.currentStageIndex = WORKFLOW_STAGES.length - 1;
+          target.status = 'approved';
+          target.history.push({
+            stageIndex: target.currentStageIndex,
+            stageLabel: WORKFLOW_STAGES[target.currentStageIndex].label,
+            actor: '系統自動',
+            action: '結案歸檔',
+            comment: '已完成所有簽核流程',
+            timestamp: nowIso
+          });
+        }
+        addAuditLog('簽核作業', '簽核通過', `${target.docNo} 通過 ${stage ? stage.label : ''}`);
+      } else if (actionType === 'skip_step') {
+        target.history.push({
+          stageIndex: target.currentStageIndex,
+          stageLabel: stage ? stage.label : '略過',
+          actor: `${currentUser.name} (${currentUser.title})`,
+          action: '略過／免簽',
+          comment: '本階段略過並續送下一階段',
+          timestamp: nowIso
+        });
+        target.currentStageIndex = Math.min(target.currentStageIndex + 1, WORKFLOW_STAGES.length - 1);
+        addAuditLog('簽核作業', '略過階段', `${target.docNo} 略過 ${stage ? stage.label : ''}`);
+      } else if (actionType === 'board_approve') {
+        if (!isBoardOrAdmin(currentUser)) {
+          showToast('僅限理事會或系統管理員可直接決行', 'error');
+          return;
+        }
+        target.status = 'approved';
+        target.currentStageIndex = WORKFLOW_STAGES.length - 1;
+        target.history.push({
+          stageIndex: target.currentStageIndex,
+          stageLabel: '直接決行',
+          actor: `${currentUser.name} (${currentUser.title})`,
+          action: '直接核准結案',
+          comment: '理事會／管理員核准決行',
+          timestamp: nowIso
+        });
+        addAuditLog('簽核作業', '直接核准', `${target.docNo} 直接核准結案`);
+      } else if (actionType === 'reject') {
+        if (!isBoardOrAdmin(currentUser) && currentUser.title.indexOf('組長') === -1 && !currentUser.isSecretary) {
+          showToast('權限不足，無法駁回此案件', 'error');
+          return;
+        }
+        target.status = 'rejected';
+        target.history.push({
+          stageIndex: target.currentStageIndex,
+          stageLabel: stage ? stage.label : '審核',
+          actor: `${currentUser.name} (${currentUser.title})`,
+          action: '駁回',
+          comment: '案件未通過審核',
+          timestamp: nowIso
+        });
+        addAuditLog('簽核作業', '駁回案件', `${target.docNo} 已駁回`);
+      }
+
+      target.updatedAt = nowIso;
+      await pushToCloud();
+      renderCasesList();
+      showToast(`已完成操作：${target.docNo}`, 'success');
+    }
+
+    async function handleDeleteCase(caseId) {
+      const target = state.cases.find((c) => c.id === caseId);
+      if (!target) return;
+      if (!canDeleteCase(target)) {
+        showToast('權限不足：您只能刪除自己送出的案件', 'error');
+        return;
+      }
+      const ok = await askConfirmation('刪除案件確認', `確定要永久刪除「${target.docNo} ${target.title}」嗎？此操作無法復原。`);
+      if (!ok) return;
+
+      state.cases = state.cases.filter((c) => c.id !== caseId);
+      addAuditLog('案件管理', '刪除案件', `刪除 ${target.docNo}：${target.title}`);
+      await pushToCloud();
+      renderCasesList();
+      showToast(`已刪除案件：${target.docNo}`, 'info');
+    }
+
+    function renderCasesList() {
+      const container = safeGetEl('casesListContainer');
+      if (!container || !currentUser) return;
+
+      // 一般會員只能看到自己送出的案件
+      let visibleCases = state.cases.filter((c) => {
+        if (currentUser.isGeneralMember) {
+          return isCaseSubmitter(c, currentUser);
+        }
+        return true;
+      });
+
+      const total = visibleCases.length;
+      const pending = visibleCases.filter((c) => c.status === 'pending').length;
+      const approved = visibleCases.filter((c) => c.status === 'approved').length;
+      const rejected = visibleCases.filter((c) => c.status === 'rejected').length;
+
+      safeGetEl('statTotalCases').textContent = total;
+      safeGetEl('statPendingCases').textContent = pending;
+      safeGetEl('statApprovedCases').textContent = approved;
+      safeGetEl('statRejectedCases').textContent = rejected;
+
+      const kw = (safeGetEl('caseSearchInput')?.value || '').trim().toLowerCase();
+      const statusFilter = safeGetEl('caseStatusFilter')?.value || 'all';
+
+      visibleCases = visibleCases.filter((c) => {
+        if (statusFilter !== 'all' && c.status !== statusFilter) return false;
+        if (kw) {
+          const hay = `${c.docNo} ${c.title} ${c.submitterName} ${c.category} ${c.group}`.toLowerCase();
+          return hay.includes(kw);
+        }
+        return true;
+      });
+
+      if (visibleCases.length === 0) {
+        container.innerHTML = `
+          <div class="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-3xl p-12 text-center">
+            <p class="text-slate-500 dark:text-slate-400 text-sm">目前沒有符合條件的簽核案件。</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = visibleCases.map((c) => {
+        const statusBadge = c.status === 'approved'
+          ? '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">已核准</span>'
+          : c.status === 'rejected'
+            ? '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800">已駁回</span>'
+            : '<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800">簽核中</span>';
+
+        const currentStageObj = WORKFLOW_STAGES[c.currentStageIndex] || WORKFLOW_STAGES[0];
+        const stageStepsHtml = WORKFLOW_STAGES.map((st, idx) => {
+          const isDone = c.status === 'approved' || idx < c.currentStageIndex;
+          const isCurrent = c.status === 'pending' && idx === c.currentStageIndex;
+          const cls = isDone
+            ? 'bg-emerald-500 text-white'
+            : isCurrent
+              ? 'bg-indigo-600 text-white ring-2 ring-indigo-300 dark:ring-indigo-800'
+              : 'bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
+          return `<span class="px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap ${cls}">${escapeHtml(st.label)}</span>`;
+        }).join('');
+
+        const reviewActions = canReviewCase(c)
+          ? `
+            <button type="button" onclick="handleAdvanceStage('${c.id}', 'approve_step')" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">簽核通過</button>
+            ${currentStageObj.skippable ? `<button type="button" onclick="handleAdvanceStage('${c.id}', 'skip_step')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-medium transition">略過／免簽</button>` : ''}
+            ${isBoardOrAdmin(currentUser) ? `<button type="button" onclick="handleAdvanceStage('${c.id}', 'board_approve')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">直接決行核准</button>` : ''}
+            <button type="button" onclick="handleAdvanceStage('${c.id}', 'reject')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 text-xs font-semibold border border-rose-200 dark:border-rose-800 transition">駁回</button>
+          `
+          : '';
+
+        const deleteBtn = canDeleteCase(c)
+          ? `<button type="button" onclick="handleDeleteCase('${c.id}')" class="px-3 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 text-xs font-medium transition">刪除</button>`
+          : '';
+
+        return `
+          <article class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div class="flex flex-wrap items-center gap-2 mb-1.5">
+                  <span class="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2.5 py-0.5 rounded-lg border border-indigo-200 dark:border-indigo-800">${escapeHtml(c.docNo)}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${escapeHtml(c.category)}</span>
+                  <span class="text-xs px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${escapeHtml(c.group)}</span>
+                  ${statusBadge}
+                </div>
+                <h3 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">${escapeHtml(c.title)}</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">送件人：${escapeHtml(c.submitterName)}（${escapeHtml(c.submitterTitle)}） · 建立時間：${formatTimestamp(c.createdAt)}</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                ${reviewActions}
+                ${deleteBtn}
+              </div>
+            </div>
+
+            <p class="text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-2xl border border-slate-100 dark:border-slate-800">${escapeHtml(c.content)}</p>
+
+            ${c.attachment ? `<p class="text-xs"><a href="${escapeHtml(c.attachment)}" target="_blank" rel="noopener noreferrer" class="text-indigo-600 dark:text-indigo-400 hover:underline font-medium">📎 檢視附件連結</a></p>` : ''}
+
+            <div class="flex flex-wrap gap-1.5 pt-1">
+              ${stageStepsHtml}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // ==================== 系統管理後台（嚴格權限守衛） ====================
+    function renderAdminSections() {
+      if (!isSystemAdmin(currentUser)) return;
+
+      if (!adminDirtyFlags.firebase) {
+        const inputEl = safeGetEl('firebaseUrlInput');
+        if (inputEl) inputEl.value = firebaseUrl || DEFAULT_FIREBASE_ROOT;
+      }
+
+      renderBadgesTable();
+      renderAuditLogsSection();
+      updateSyncStatusUI(isCloudConnected, lastSyncReason);
+    }
+
+    async function saveAndConnectFirebaseUrl() {
+      if (!guardSystemAdminAccess('修改 Firebase 連線設定')) return;
+      const inputEl = safeGetEl('firebaseUrlInput');
+      const normalized = normalizeFirebaseStateUrl(inputEl?.value || '');
+      if (!normalized) {
+        showToast('請輸入有效的 Firebase Realtime Database 網址', 'error');
+        return;
+      }
+      firebaseUrl = normalized;
+      adminDirtyFlags.firebase = false;
+      try {
+        localStorage.setItem(STORAGE_FB_URL_KEY, firebaseUrl);
+      } catch (e) {}
+      if (inputEl) inputEl.value = firebaseUrl;
+      addAuditLog('系統設定', '更新 Firebase 網址', firebaseUrl);
+      await syncFromCloud(true);
+      startCloudPolling();
+    }
+
+    function disconnectFirebaseUrl() {
+      if (!guardSystemAdminAccess('停用 Firebase 雲端連線')) return;
+      stopCloudListeners();
+      firebaseUrl = '';
+      adminDirtyFlags.firebase = false;
+      try {
+        localStorage.removeItem(STORAGE_FB_URL_KEY);
+      } catch (e) {}
+      updateSyncStatusUI(false, '已手動切回離線');
+      addAuditLog('系統設定', '停用雲端同步', '切換為離線快取模式');
+      saveLocalState();
+      showToast('已切換回離線快取模式', 'info');
+    }
+
+    function renderBadgesTable() {
+      if (!isSystemAdmin(currentUser)) return;
+      const tbody = safeGetEl('badgesTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = state.badges.map((b, idx) => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+          <td class="p-2.5"><input type="text" value="${escapeHtml(b.code)}" oninput="updateBadgeDraft(${idx}, 'code', this.value)" class="w-28 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" /></td>
+          <td class="p-2.5"><input type="text" value="${escapeHtml(b.holderName)}" oninput="updateBadgeDraft(${idx}, 'holderName', this.value)" class="w-24 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800" /></td>
+          <td class="p-2.5">
+            <select onchange="updateBadgeDraft(${idx}, 'group', this.value)" class="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800">
+              ${ALL_ROLE_GROUPS.map((g) => `<option value="${g}" ${b.group === g ? 'selected' : ''}>${g}</option>`).join('')}
+            </select>
+          </td>
+          <td class="p-2.5"><input type="text" value="${escapeHtml(b.title)}" oninput="updateBadgeDraft(${idx}, 'title', this.value)" class="w-24 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800" /></td>
+          <td class="p-2.5"><input type="text" value="${escapeHtml(b.passcode)}" oninput="updateBadgeDraft(${idx}, 'passcode', this.value)" class="w-28 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" /></td>
+          <td class="p-2.5"><input type="email" value="${escapeHtml(b.gmail)}" oninput="updateBadgeDraft(${idx}, 'gmail', this.value)" class="w-36 px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800" /></td>
+          <td class="p-2.5 text-center"><input type="checkbox" ${b.active !== false ? 'checked' : ''} onchange="updateBadgeDraft(${idx}, 'active', this.checked)" class="w-4 h-4 accent-indigo-600" /></td>
+          <td class="p-2.5 text-right"><button type="button" onclick="deleteBadgeItem('${b.id}')" class="text-rose-600 hover:underline font-medium">刪除</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function updateBadgeDraft(index, field, value) {
+      if (!guardSystemAdminAccess('編輯識別證')) return;
+      if (!state.badges[index]) return;
+      state.badges[index][field] = value;
+      adminDirtyFlags.badges = true;
+    }
+
+    function addBadgeRegistrationItem(defaultGroup = '一般會員') {
+      if (!guardSystemAdminAccess('新增識別證')) return;
+      const newId = 'BDG_' + Date.now() + '_' + Math.random().toString(36).slice(2, 4).toUpperCase();
+      const randNum = Math.floor(10000 + Math.random() * 89999);
+      const isGen = defaultGroup === '一般會員';
+      const isAdm = defaultGroup === '系統管理中心';
+      state.badges.push({
+        id: newId,
+        code: `APCYR${randNum}`,
+        holderName: isGen ? '新一般會員' : (isAdm ? '系統管理員' : '新成員'),
+        group: defaultGroup,
+        role: isGen ? '一般會員' : (isAdm ? '系統管理員' : '組員'),
+        title: isGen ? '一般會員' : (isAdm ? '系統管理員' : '組員'),
+        passcode: isAdm ? ADMIN_PASSCODE : `APCYR${randNum}`,
+        gmail: '',
+        active: true,
+        isAdmin: isAdm,
+        isGeneralMember: isGen,
+        isBoard: defaultGroup === '理事會',
+        isExecutive: defaultGroup === '理事會',
+        isSecretary: defaultGroup === '秘書組'
+      });
+      adminDirtyFlags.badges = true;
+      renderBadgesTable();
+      showToast('已新增識別證草稿，請記得點擊「儲存識別證名冊」', 'info');
+    }
+
+    async function deleteBadgeItem(badgeId) {
+      if (!guardSystemAdminAccess('刪除識別證')) return;
+      const target = state.badges.find((b) => b.id === badgeId);
+      if (!target) return;
+      const ok = await askConfirmation('刪除識別證確認', `確定要刪除「${target.holderName || target.code}」的識別證嗎？`);
+      if (!ok) return;
+      state.badges = state.badges.filter((b) => b.id !== badgeId);
+      adminDirtyFlags.badges = true;
+      renderBadgesTable();
+      showToast('已移除識別證草稿，請記得點擊「儲存識別證名冊」', 'info');
+    }
+
+    async function resetDefaultBadgesRegistry() {
+      if (!guardSystemAdminAccess('重設識別證名冊')) return;
+      const ok = await askConfirmation('還原預設名冊？', '確定要還原為預設 15 組核心識別證 + 1 組一般會員識別證（APCYR00999）嗎？');
+      if (!ok) return;
+      state.badges = normalizeBadges(defaultBadges());
+      adminDirtyFlags.badges = false;
+      addAuditLog('系統設定', '還原識別證', '還原為預設 16 組識別證');
+      await pushToCloud();
+      renderBadgesTable();
+      showToast('已還原預設識別證名冊', 'success');
+    }
+
+    async function saveBadgesRegistryConfig() {
+      if (!guardSystemAdminAccess('儲存識別證註冊名冊')) return;
+      state.badges = normalizeBadges(state.badges);
+      adminDirtyFlags.badges = false;
+      addAuditLog('系統設定', '儲存識別證', `目前共 ${state.badges.length} 組識別證`);
+      await pushToCloud();
+      renderBadgesTable();
+      showToast('識別證名冊已儲存並同步', 'success');
+    }
+
+    function renderAuditLogsSection() {
+      if (!isSystemAdmin(currentUser)) return;
+      const tbody = safeGetEl('auditLogsTableBody');
+      if (!tbody) return;
+      const kw = (safeGetEl('auditKeywordFilter')?.value || '').trim().toLowerCase();
+      const filtered = state.auditLogs.filter((l) => {
+        if (!kw) return true;
+        return `${l.category} ${l.actor} ${l.action} ${l.detail}`.toLowerCase().includes(kw);
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-400">尚無符合的稽核紀錄</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.slice(0, 150).map((l) => `
+        <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+          <td class="p-2.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap">${formatTimestamp(l.timestamp)}</td>
+          <td class="p-2.5"><span class="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[11px]">${escapeHtml(l.category)}</span></td>
+          <td class="p-2.5 font-medium">${escapeHtml(l.actor)}</td>
+          <td class="p-2.5">${escapeHtml(l.action)}</td>
+          <td class="p-2.5 text-slate-600 dark:text-slate-300">${escapeHtml(l.detail)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function exportAuditCSV() {
+      if (!guardSystemAdminAccess('匯出稽核日誌')) return;
+      const headers = ['時間', '類別', '群組', '操作人員', '動作', '詳細內容'];
+      const rows = state.auditLogs.map((l) => [
+        formatTimestamp(l.timestamp),
+        l.category,
+        l.group,
+        l.actor,
+        l.action,
+        String(l.detail || '').replace(/"/g, '""')
+      ].map((v) => `"${v}"`).join(','));
+      const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `apcyr_audit_${Date.now()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已匯出稽核紀錄 CSV', 'success');
+    }
+
+    function exportSystemJSON() {
+      if (!guardSystemAdminAccess('匯出系統備份')) return;
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `apcyr_backup_${Date.now()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已匯出系統 JSON 備份', 'success');
+    }
+
+    async function importSystemJSON(e) {
+      if (!guardSystemAdminAccess('匯入系統備份')) return;
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object') throw new Error('格式錯誤');
+        state.badges = normalizeBadges(parsed.badges);
+        state.cases = Array.isArray(parsed.cases) ? parsed.cases : [];
+        state.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [];
+        adminDirtyFlags.badges = false;
+        addAuditLog('系統設定', '匯入備份', `已還原備份檔案：${file.name}`);
+        await pushToCloud();
+        refreshAllViews();
+        showToast('備份還原成功', 'success');
+      } catch (err) {
+        showToast('匯入失敗：請確認 JSON 檔案格式正確', 'error');
+      } finally {
+        e.target.value = '';
+      }
+    }
+
+    // ==================== 系統初始化 ====================
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        const savedTheme = localStorage.getItem(STORAGE_THEME_KEY) || 'light';
+        applyTheme(savedTheme);
+      } catch (e) {}
+
+      loadLocalState();
+
+      try {
+        const savedUrl = localStorage.getItem(STORAGE_FB_URL_KEY);
+        firebaseUrl = normalizeFirebaseStateUrl(savedUrl || DEFAULT_FIREBASE_ROOT);
+      } catch (e) {
+        firebaseUrl = normalizeFirebaseStateUrl(DEFAULT_FIREBASE_ROOT);
+      }
+
+      updateSyncStatusUI(false, '連線檢測中');
+      syncFromCloud(false).then(() => {
+        startCloudPolling();
+      });
+    });
+  </script>
+</body>
+</html>
